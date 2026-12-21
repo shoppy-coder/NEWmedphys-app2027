@@ -1,0 +1,15 @@
+# OS generated files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor / temp files
+.vscode/
+.idea/
+*.bak
+*.tmp
+*.log
+*.swp
+
+# Local backup exports (contains personal study history / tokens)
+medphys_backup_*.json

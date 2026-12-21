@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="standard" data-fontsize="md">
+<head>
+  <meta charset="UTF-8">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="googlebot" content="noindex, nofollow">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="医学物理CBT">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" id="meta-theme-color" content="#1e3a5f">
+  <title>医学物理士認定試験 CBT過去問演習（2019〜2024年度）</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- ===================================================================== -->
+  <!-- SCREEN 1: ホーム（科目・大項目選択 / 年度別模試 / ランダム演習）          -->
+  <!-- ===================================================================== -->
+  <div id="screen-home" class="screen active">
+    <header class="home-header">
+      <div class="home-header-inner">
+        <div class="brand">
+          <div class="brand-badge">CBT</div>
+          <div>
+            <h1>医学物理士認定試験 CBT過去問演習</h1>
+            <p class="brand-sub">物理工学系（選択 540問・記述 59題） ／ 医学生物系（選択 360問）｜2019〜2024年度</p>
+          </div>
+        </div>
+        <div class="home-header-actions">
+          <div class="header-theme-group" role="group" aria-label="表示テーマ切替">
+            <button type="button" class="header-theme-btn theme-btn active" data-theme="standard" title="標準（ライトモード）">☀ 標準</button>
+            <button type="button" class="header-theme-btn theme-btn" data-theme="invert" title="ダークモード（目に優しい暗色）">🌙 ダーク</button>
+            <button type="button" class="header-theme-btn theme-btn" data-theme="sepia" title="セピア（暖色・紙面風）">セピア</button>
+          </div>
+          <button type="button" id="btn-open-sync" class="btn btn-outline-light" title="PC・iPhone間で進捗・回答記録を同期">
+            進捗同期
+          </button>
+          <button type="button" id="btn-open-obsidian" class="btn btn-outline-light">
+            Obsidian連携
+          </button>
+          <button type="button" id="btn-open-history" class="btn btn-outline-light">
+            履歴・統計
+          </button>
+          <button type="button" id="btn-open-answer-mgr" class="btn btn-outline-light">
+            解答データ管理
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="home-main">
+      <!-- 中断セッション再開バナー -->
+      <div id="resume-banner" class="resume-banner hidden">
+        <div class="resume-info">
+          <span class="resume-tag">中断中の試験あり</span>
+          <span id="resume-desc"></span>
+        </div>
+        <div class="resume-actions">
+          <button type="button" id="btn-resume-exam" class="btn btn-primary btn-sm">続きから再開</button>
+          <button type="button" id="btn-discard-resume" class="btn btn-ghost btn-sm">破棄</button>
+        </div>
+      </div>
+
+      <!-- 問題形式セレクタ（選択問題：物理工学 / 選択問題：医学生物 / 記述問題） -->
+      <div class="exam-format-bar" role="radiogroup" aria-label="出題形式を選択">
+        <span class="format-bar-label">出題形式：</span>
+        <div class="format-switch">
+          <button type="button" class="format-btn active" data-format="choice" aria-pressed="true">
+            <span class="format-btn-title">選択問題（物理工学系）</span>
+            <span class="format-btn-sub">2019〜2024年度・全540問（9科目・135分）</span>
+          </button>
+          <button type="button" class="format-btn" data-format="medbio" aria-pressed="false">
+            <span class="format-btn-title">選択問題（医学生物系）</span>
+            <span class="format-btn-sub">2019〜2024年度・全360問（7科目・80分）</span>
+          </button>
+          <button type="button" class="format-btn" data-format="descriptive" aria-pressed="false">
+            <span class="format-btn-title">記述問題（物理工学系）</span>
+            <span class="format-btn-sub">2019〜2024年度・全59題（出題基準ブループリント分類）</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- モード選択タブ -->
+      <nav class="mode-tabs" role="tablist">
+        <button type="button" class="mode-tab active" data-mode="category" role="tab">
+          分野・大項目別に解く
+        </button>
+        <button type="button" class="mode-tab" id="tab-year-mode" data-mode="year" role="tab">
+          年度別 本番形式（90問 / 135分）
+        </button>
+        <button type="button" class="mode-tab" id="tab-random-mode" data-mode="random" role="tab">
+          ランダム演習・カスタム
+        </button>
+      </nav>
+
+      <!-- TAB 1: 分野・大項目別 -->
+      <section id="panel-category" class="mode-panel active">
+        <!-- 記述問題モード専用：分類範囲・対象年度フィルタバー -->
+        <div id="desc-filter-bar" class="desc-filter-bar hidden">
+          <div class="desc-filter-group">
+            <span class="desc-filter-label">分類表示：</span>
+            <label class="chip-radio"><input type="radio" name="descScope" value="primary" checked><span>主分類の大項目（5科目）</span></label>
+            <label class="chip-radio"><input type="radio" name="descScope" value="related"><span>関連・横断大項目も含む</span></label>
+          </div>
+          <div class="desc-filter-group">
+            <span class="desc-filter-label">対象年度：</span>
+            <div id="desc-year-checks" class="chip-group"></div>
+            <button type="button" id="btn-desc-yr-all" class="link-btn">全6年</button>
+            <button type="button" id="btn-desc-yr-v2" class="link-btn">2019〜2023(v2)</button>
+          </div>
+        </div>
+
+        <!-- 全体の学習進捗バー -->
+        <div id="home-overall-progress" class="overall-progress-card"></div>
+
+        <div class="category-layout">
+          <aside class="subject-sidebar" aria-label="科目一覧">
+            <div class="sidebar-head">
+              <h2 id="sidebar-subject-heading">科目を選択（Ⅰ〜Ⅸ）</h2>
+              <button type="button" id="btn-clear-all-cat" class="link-btn">全選択解除</button>
+            </div>
+            <ul id="subject-list" class="subject-list"></ul>
+          </aside>
+
+          <div class="major-content">
+            <div class="major-head">
+              <div>
+                <h2 id="current-subject-title">Ⅰ 放射線物理学</h2>
+                <p id="current-subject-sub" class="muted">大項目を選択して演習できます（複数選択・科目横断も可能）</p>
+              </div>
+              <div class="major-head-actions">
+                <button type="button" id="btn-select-subject-all" class="btn btn-secondary btn-sm">この科目をすべて選択</button>
+                <button type="button" id="btn-deselect-subject-all" class="btn btn-ghost btn-sm">この科目を解除</button>
+              </div>
+            </div>
+            <div id="current-subject-progress" class="subject-hero-progress"></div>
+            <div id="major-grid" class="major-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: 年度別 本番形式 -->
+      <section id="panel-year" class="mode-panel">
+        <div class="panel-intro">
+          <h2 id="year-panel-title">年度別 本番CBTシミュレーション</h2>
+          <p id="year-panel-desc" class="muted">実際の試験と同じ 90 問・135 分（1問あたり1.5分）の形式で2019〜2024年度の過去問に挑戦できます。</p>
+        </div>
+        <div id="year-grid" class="year-grid"></div>
+      </section>
+
+      <!-- TAB 3: ランダム演習 -->
+      <section id="panel-random" class="mode-panel">
+        <div class="panel-intro">
+          <h2>ランダム演習・弱点ピックアップ</h2>
+          <p class="muted">対象科目・年度・問題数を指定して、毎回異なる問題セットでCBT形式に慣れることができます。</p>
+        </div>
+        <div class="random-config-card">
+          <div class="config-row">
+            <label class="config-label">対象年度</label>
+            <div id="random-year-checks" class="chip-group"></div>
+          </div>
+          <div class="config-row">
+            <label class="config-label">対象科目</label>
+            <div id="random-subject-checks" class="chip-group"></div>
+          </div>
+          <div class="config-row">
+            <label class="config-label">出題数</label>
+            <div class="chip-group" id="random-count-group">
+              <label class="chip-radio"><input type="radio" name="randCount" value="10" checked><span>10問</span></label>
+              <label class="chip-radio"><input type="radio" name="randCount" value="20"><span>20問</span></label>
+              <label class="chip-radio"><input type="radio" name="randCount" value="30"><span>30問</span></label>
+              <label class="chip-radio"><input type="radio" name="randCount" value="50"><span>50問</span></label>
+              <label class="chip-radio"><input type="radio" name="randCount" value="90"><span>90問（本番規模）</span></label>
+            </div>
+          </div>
+          <div class="config-row">
+            <label class="config-label">絞り込み</label>
+            <div class="chip-group">
+              <label class="chip-check"><input type="checkbox" id="rand-only-unsolved"><span>まだ一度も解いていない問題を優先</span></label>
+              <label class="chip-check"><input type="checkbox" id="rand-only-flagged"><span>過去に「見直し」を付けた問題から出題</span></label>
+              <label class="chip-check"><input type="checkbox" id="rand-only-unknown"><span>過去に「わからない」を付けた問題から出題</span></label>
+            </div>
+          </div>
+          <div class="random-footer">
+            <span id="random-match-count" class="muted">該当問題数：540問</span>
+            <button type="button" id="btn-start-random" class="btn btn-primary btn-lg">ランダムCBT試験を開始する</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 下部：出題設定＆開始バー（分野別タブ表示時） -->
+      <div id="category-launch-bar" class="launch-bar">
+        <div class="launch-options">
+          <div class="opt-item">
+            <label for="opt-order">出題順</label>
+            <select id="opt-order">
+              <option value="chronological">年度・問番号順</option>
+              <option value="random">ランダム</option>
+            </select>
+          </div>
+          <div class="opt-item">
+            <label for="opt-timer">制限時間</label>
+            <select id="opt-timer">
+              <option id="opt-timer-std" value="standard">本番換算（1問1.5分）</option>
+              <option value="unlimited">時間無制限（計測のみ）</option>
+              <option value="custom">カスタム指定</option>
+            </select>
+            <input type="number" id="opt-custom-min" class="custom-min-input hidden" min="1" max="300" value="30">
+            <span id="opt-custom-unit" class="hidden">分</span>
+          </div>
+          <label class="opt-check">
+            <input type="checkbox" id="opt-hide-source">
+            <span>試験中は年度・出典を隠す</span>
+          </label>
+        </div>
+        <div class="launch-cta">
+          <div class="selected-summary">
+            選択中：<strong id="selected-q-count">0</strong> <span id="selected-q-unit">問</span>
+            <span id="selected-cat-count" class="muted">（0大項目）</span>
+          </div>
+          <button type="button" id="btn-start-category" class="btn btn-primary btn-lg" disabled>
+            CBT試験を開始する
+          </button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- SCREEN 2: CBT試験画面（ITパスポート CBT方式準拠レイアウト）             -->
+  <!-- ===================================================================== -->
+  <div id="screen-cbt" class="screen">
+    <!-- CBT 上部ヘッダーバー -->
+    <header class="cbt-topbar">
+      <div class="cbt-topbar-left">
+        <span id="cbt-badge" class="cbt-badge">CBT試験</span>
+        <div class="cbt-title-wrap">
+          <div id="cbt-exam-title" class="cbt-exam-title">試験中</div>
+          <div id="cbt-progress-text" class="cbt-progress-text">解答済 0 / 0 問｜未解答 0｜見直し 0</div>
+        </div>
+      </div>
+
+      <div class="cbt-topbar-center">
+        <div id="cbt-timer-box" class="cbt-timer-box" title="クリックで一時停止／再開">
+          <span id="cbt-timer-label" class="timer-label">残り時間</span>
+          <span id="cbt-timer-value" class="timer-value">00:00:00</span>
+          <button type="button" id="btn-timer-pause" class="timer-pause-btn" title="タイマー一時停止／再開">⏸</button>
+        </div>
+      </div>
+
+      <div class="cbt-topbar-right">
+        <div class="cbt-tool-group" aria-label="文字サイズ">
+          <span class="tool-label">文字</span>
+          <button type="button" class="tool-btn font-btn" data-size="sm">小</button>
+          <button type="button" class="tool-btn font-btn active" data-size="md">中</button>
+          <button type="button" class="tool-btn font-btn" data-size="lg">大</button>
+          <button type="button" class="tool-btn font-btn" data-size="xl">特大</button>
+        </div>
+        <div class="cbt-tool-group" aria-label="配色変更">
+          <span class="tool-label">配色</span>
+          <button type="button" class="tool-btn theme-btn active" data-theme="standard">標準</button>
+          <button type="button" class="tool-btn theme-btn" data-theme="invert">ダーク</button>
+          <button type="button" class="tool-btn theme-btn" data-theme="sepia">セピア</button>
+        </div>
+        <button type="button" id="btn-toggle-memo" class="tool-btn">メモ帳</button>
+        <button type="button" id="btn-toggle-help" class="tool-btn">操作ヘルプ</button>
+        <button type="button" id="btn-toggle-sidebar" class="tool-btn mobile-only">問一覧</button>
+        <button type="button" id="btn-finish-exam" class="btn btn-danger btn-sm">試験終了</button>
+      </div>
+    </header>
+
+    <!-- CBT 本体：左＝問題・選択肢エリア / 右＝解答状況一覧パネル -->
+    <div class="cbt-workspace">
+      <section class="cbt-question-pane">
+        <!-- 問題情報バー -->
+        <div class="cbt-q-header">
+          <div class="cbt-q-num-group">
+            <span id="cbt-q-number" class="cbt-q-number">問 1 / 10</span>
+            <span id="cbt-select-badge" class="select-badge single">1つ選択</span>
+            <span id="cbt-source-meta" class="source-meta">2019年度 問1 ｜ Ⅰ 放射線物理学 ｜ 1.基礎物理</span>
+          </div>
+          <div class="cbt-q-toggles">
+            <label class="flag-toggle" id="cbt-flag-label" title="後で見直す問題にマーク（ショートカット: F）">
+              <input type="checkbox" id="cbt-flag-checkbox">
+              <span class="flag-icon">⚑</span>
+              <span>後で見直す</span>
+            </label>
+            <label class="unknown-toggle" id="cbt-unknown-label" title="わからない問題にマークして後で復習（ショートカット: U）">
+              <input type="checkbox" id="cbt-unknown-checkbox">
+              <span class="unknown-icon">?</span>
+              <span>わからない</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- スクロール可能な問題本文＋選択肢 / 記述式設問 -->
+        <div id="cbt-q-scroll" class="cbt-q-scroll">
+          <article class="question-card">
+            <div id="cbt-q-text" class="question-text"></div>
+            <div id="cbt-q-figure" class="question-figure hidden"></div>
+            <div id="cbt-q-choice-header" class="choice-header-wrap hidden"></div>
+            <div id="cbt-choices" class="choices-list" role="group" aria-label="選択肢"></div>
+            <div id="cbt-choice-hint" class="choice-hint">
+              ※ 選択肢をもう一度クリックすると選択解除できます。右クリック（または右端の「消去」ボタン）で取り消し線を付けられます。
+            </div>
+            <div id="cbt-descriptive-area" class="desc-area hidden"></div>
+          </article>
+        </div>
+
+        <!-- 下部ナビゲーションバー -->
+        <footer class="cbt-bottombar">
+          <button type="button" id="btn-prev-q" class="btn btn-secondary">← 前の問題</button>
+          <div class="cbt-bottom-center">
+            <button type="button" id="btn-clear-choice" class="btn btn-ghost btn-sm">この問の選択をクリア</button>
+            <button type="button" id="btn-reset-session-answers" class="btn btn-ghost btn-sm btn-reset-text" title="この演習の全回答をリセットして最初からやり直す">回答をリセット</button>
+            <button type="button" id="btn-save-exit" class="btn btn-ghost btn-sm">一時中断してトップへ</button>
+          </div>
+          <button type="button" id="btn-next-q" class="btn btn-primary">次の問題 →</button>
+        </footer>
+      </section>
+
+      <!-- モバイル用ドロワー背景オーバーレイ -->
+      <div id="cbt-sidebar-backdrop" class="cbt-sidebar-backdrop"></div>
+
+      <!-- 右サイドバー：解答状況一覧（ITパスポートCBT風） -->
+      <aside id="cbt-sidebar" class="cbt-sidebar" aria-label="解答状況一覧">
+        <div class="cbt-sidebar-header">
+          <div>
+            <h3>解答状況一覧</h3>
+            <div class="sidebar-dblclick-hint">ダブルクリックで解答へ</div>
+          </div>
+          <button type="button" id="btn-close-sidebar" class="close-btn mobile-only">×</button>
+        </div>
+        <div class="cbt-filter-tabs">
+          <button type="button" class="nav-filter-btn active" data-filter="all">すべて</button>
+          <button type="button" class="nav-filter-btn" data-filter="unanswered">未解答</button>
+          <button type="button" class="nav-filter-btn" data-filter="flagged">見直し</button>
+          <button type="button" class="nav-filter-btn" data-filter="unknown">わからない</button>
+        </div>
+        <div id="cbt-nav-grid" class="cbt-nav-grid"></div>
+        <div class="cbt-sidebar-legend">
+          <span><i class="dot dot-current"></i>現在</span>
+          <span><i class="dot dot-answered"></i>解答済</span>
+          <span><i class="dot dot-unanswered"></i>未解答</span>
+          <span><i class="dot dot-flag">⚑</i>見直し</span>
+          <span><i class="dot dot-unknown">?</i>わからない</span>
+        </div>
+        <div class="cbt-sidebar-shortcuts">
+          <button type="button" id="btn-jump-current-answer" class="btn btn-primary btn-sm btn-block">この問題の解答・解説を見る</button>
+          <button type="button" id="btn-jump-unanswered" class="btn btn-secondary btn-sm btn-block">次の未解答問題へ</button>
+          <button type="button" id="btn-jump-flagged" class="btn btn-secondary btn-sm btn-block">次の見直し問題へ</button>
+          <button type="button" id="btn-jump-unknown" class="btn btn-secondary btn-sm btn-block">次のわからない問題へ</button>
+        </div>
+      </aside>
+    </div>
+
+    <!-- フローティング計算メモ帳 -->
+    <div id="cbt-memo-panel" class="memo-panel hidden">
+      <div class="memo-header">
+        <span>計算・メモ帳（自動保存）</span>
+        <div>
+          <button type="button" id="btn-clear-memo" class="btn-mini">消去</button>
+          <button type="button" id="btn-close-memo" class="btn-mini">×</button>
+        </div>
+      </div>
+      <textarea id="cbt-memo-textarea" placeholder="途中計算や思考メモに使えます（本試験では配布される計算用紙とペンを使用します）。"></textarea>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- SCREEN 3: 解答見直し（振り返り・記録確認画面）                           -->
+  <!-- ===================================================================== -->
+  <div id="screen-review" class="screen">
+    <header class="review-header">
+      <div class="review-header-inner">
+        <div>
+          <span id="review-header-badge" class="review-badge">試験完了・解答見直し</span>
+          <h1 id="review-exam-title">解答の振り返り</h1>
+        </div>
+        <div class="review-header-actions">
+          <div class="header-theme-group" role="group" aria-label="表示テーマ切替">
+            <button type="button" class="header-theme-btn theme-btn active" data-theme="standard" title="標準（ライトモード）">☀ 標準</button>
+            <button type="button" class="header-theme-btn theme-btn" data-theme="invert" title="ダークモード（目に優しい暗色）">🌙 ダーク</button>
+            <button type="button" class="header-theme-btn theme-btn" data-theme="sepia" title="セピア（暖色・紙面風）">セピア</button>
+          </div>
+          <button type="button" id="btn-return-to-cbt" class="btn btn-primary btn-sm hidden">← 試験画面へ戻る</button>
+          <button type="button" id="btn-retry-all" class="btn btn-secondary btn-sm">同じ問題セットを再演習</button>
+          <button type="button" id="btn-retry-flagged" class="btn btn-secondary btn-sm">見直し問題のみ再演習</button>
+          <button type="button" id="btn-retry-unknown" class="btn btn-unknown-soft btn-sm">わからない問題のみ再演習</button>
+          <button type="button" id="btn-export-obsidian-session" class="btn btn-obsidian btn-sm">Obsidianまとめ出力</button>
+          <button type="button" id="btn-export-csv" class="btn btn-secondary btn-sm">解答結果をCSV出力</button>
+          <button type="button" id="btn-back-home" class="btn btn-primary btn-sm">トップ画面へ戻る</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="review-main">
+      <!-- サマリーカード -->
+      <section class="review-summary-grid" id="review-summary-cards"></section>
+
+      <!-- 公式解答未公開の注記 & 解答データ連携案内 -->
+      <div id="review-answer-notice" class="info-banner"></div>
+
+      <!-- 大項目別サマリー -->
+      <section class="review-section-card">
+        <h2>分野・大項目別の解答状況</h2>
+        <div class="table-scroll">
+          <table class="summary-table">
+            <thead>
+              <tr>
+                <th>科目</th>
+                <th>大項目</th>
+                <th>出題数</th>
+                <th>解答済</th>
+                <th>未解答</th>
+                <th>見直しフラグ</th>
+                <th>わからない</th>
+                <th id="th-score-col" class="hidden">正答数（登録済）</th>
+              </tr>
+            </thead>
+            <tbody id="review-breakdown-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 振り返りフィルタ＆問題一覧 -->
+      <section class="review-list-section">
+        <div class="review-toolbar">
+          <div class="review-filter-group">
+            <button type="button" class="rev-filter-btn active" data-rfilter="all">すべて</button>
+            <button type="button" class="rev-filter-btn" data-rfilter="answered">解答済</button>
+            <button type="button" class="rev-filter-btn" data-rfilter="unanswered">未解答</button>
+            <button type="button" class="rev-filter-btn" data-rfilter="flagged">見直しフラグ付</button>
+            <button type="button" class="rev-filter-btn" data-rfilter="unknown">わからないのみ</button>
+            <button type="button" class="rev-filter-btn hidden" id="btn-rfilter-wrong" data-rfilter="wrong">誤答のみ</button>
+          </div>
+          <div class="review-view-note muted" id="review-showing-count"></div>
+        </div>
+
+        <div id="review-question-list" class="review-question-list"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- モーダル群（試験終了確認 / 操作ヘルプ / 履歴 / 解答データ管理）          -->
+  <!-- ===================================================================== -->
+  <div id="modal-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-box" id="modal-content"></div>
+  </div>
+
+  <!-- 画像拡大ライトボックス（ピンチアウト・ホイール拡大・ドラッグ移動対応） -->
+  <div id="img-lightbox" class="img-lightbox hidden" role="dialog" aria-modal="true" aria-label="図表拡大表示">
+    <div class="img-lightbox-inner">
+      <div class="img-lightbox-head">
+        <span id="img-lightbox-title">図表拡大表示</span>
+        <div class="img-lightbox-controls">
+          <div class="lightbox-zoom-group" aria-label="拡大率調整">
+            <button type="button" id="btn-lb-zoom-out" class="btn btn-secondary btn-sm" title="縮小（-）">−</button>
+            <button type="button" id="btn-lb-zoom-reset" class="btn btn-secondary btn-sm lightbox-zoom-pct" title="等倍に戻す（0）">100%</button>
+            <button type="button" id="btn-lb-zoom-in" class="btn btn-secondary btn-sm" title="拡大（+）">＋</button>
+          </div>
+          <button type="button" id="btn-close-lightbox" class="btn btn-secondary btn-sm">× 閉じる</button>
+        </div>
+      </div>
+      <div id="img-lightbox-body" class="img-lightbox-body">
+        <img id="img-lightbox-img" src="" alt="" draggable="false">
+        <div class="img-lightbox-hint">ピンチアウト / ホイール / ダブルクリックで拡大・ドラッグで移動</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- データファイル読み込み（file:// 直開きでも動作するscript方式） -->
+  <script src="data/taxonomy.js"></script>
+  <script src="data/questions-2019.js"></script>
+  <script src="data/questions-2020.js"></script>
+  <script src="data/questions-2021.js"></script>
+  <script src="data/questions-2022.js"></script>
+  <script src="data/questions-2023.js"></script>
+  <script src="data/questions-2024.js"></script>
+  <script src="data/descriptive-2019-2021.js"></script>
+  <script src="data/descriptive-2022-2024.js"></script>
+  <script src="data/medbio-taxonomy.js"></script>
+  <script src="data/medbio-2019.js"></script>
+  <script src="data/medbio-2020.js"></script>
+  <script src="data/medbio-2021.js"></script>
+  <script src="data/medbio-2022.js"></script>
+  <script src="data/medbio-2023.js"></script>
+  <script src="data/medbio-2024.js"></script>
+  <script src="data/answers.js"></script>
+  <script src="js/figures.js"></script>
+  <script src="js/obsidian.js"></script>
+  <script src="js/sync.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
