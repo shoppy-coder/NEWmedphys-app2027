@@ -95,6 +95,9 @@
         <button type="button" class="mode-tab" id="tab-random-mode" data-mode="random" role="tab">
           ランダム演習・カスタム
         </button>
+        <button type="button" class="mode-tab mode-tab-wrong" id="tab-wrong-mode" data-mode="wrong" role="tab">
+          ✕ 間違い格納庫 <span id="tab-wrong-badge" class="tab-count-badge hidden">0</span>
+        </button>
       </nav>
 
       <!-- TAB 1: 分野・大項目別 -->
@@ -181,6 +184,7 @@
             <label class="config-label">絞り込み</label>
             <div class="chip-group">
               <label class="chip-check"><input type="checkbox" id="rand-only-unsolved"><span>まだ一度も解いていない問題を優先</span></label>
+              <label class="chip-check"><input type="checkbox" id="rand-only-wrong"><span>「間違い格納庫」の問題から出題</span></label>
               <label class="chip-check"><input type="checkbox" id="rand-only-flagged"><span>過去に「見直し」を付けた問題から出題</span></label>
               <label class="chip-check"><input type="checkbox" id="rand-only-unknown"><span>過去に「わからない」を付けた問題から出題</span></label>
             </div>
@@ -190,6 +194,15 @@
             <button type="button" id="btn-start-random" class="btn btn-primary btn-lg">ランダムCBT試験を開始する</button>
           </div>
         </div>
+      </section>
+
+      <!-- TAB 4: 間違い問題格納庫 -->
+      <section id="panel-wrong" class="mode-panel">
+        <div class="panel-intro">
+          <h2>✕ 間違えた問題の格納庫</h2>
+          <p class="muted">試験中・見直し画面で「✕ 間違えた」に格納した問題（および自動採点で不正解だった問題）を一覧管理し、理解度ごとに集中復習できます。</p>
+        </div>
+        <div id="wrong-vault-root" class="wrong-vault-root"></div>
       </section>
 
       <!-- 下部：出題設定＆開始バー（分野別タブ表示時） -->
@@ -278,10 +291,18 @@
       <section class="cbt-question-pane">
         <!-- 問題情報バー -->
         <div class="cbt-q-header">
-          <div class="cbt-q-num-group">
-            <span id="cbt-q-number" class="cbt-q-number">問 1 / 10</span>
-            <span id="cbt-select-badge" class="select-badge single">1つ選択</span>
-            <span id="cbt-source-meta" class="source-meta">2019年度 問1 ｜ Ⅰ 放射線物理学 ｜ 1.基礎物理</span>
+          <div class="cbt-q-left-col">
+            <div class="cbt-q-num-group">
+              <span id="cbt-q-number" class="cbt-q-number">問 1 / 10</span>
+              <span id="cbt-select-badge" class="select-badge single">1つ選択</span>
+              <span id="cbt-source-meta" class="source-meta">2019年度 問1 ｜ Ⅰ 放射線物理学 ｜ 1.基礎物理</span>
+            </div>
+            <div class="understanding-picker" id="cbt-understanding-picker" role="group" aria-label="理解度（3段階）">
+              <span class="understanding-label">理解度：</span>
+              <button type="button" class="und-btn und-lv1" data-level="1" title="理解度1：要復習（まだ理解できていない）">△ 要復習</button>
+              <button type="button" class="und-btn und-lv2" data-level="2" title="理解度2：もう少し（曖昧・要確認）">○ もう少し</button>
+              <button type="button" class="und-btn und-lv3" data-level="3" title="理解度3：理解済（しっかり理解した）">◎ 理解済</button>
+            </div>
           </div>
           <div class="cbt-q-toggles">
             <label class="flag-toggle" id="cbt-flag-label" title="後で見直す問題にマーク（ショートカット: F）">
@@ -293,6 +314,11 @@
               <input type="checkbox" id="cbt-unknown-checkbox">
               <span class="unknown-icon">?</span>
               <span>わからない</span>
+            </label>
+            <label class="wrong-toggle" id="cbt-wrong-label" title="間違い格納庫に格納して後で集中復習（ショートカット: W）">
+              <input type="checkbox" id="cbt-wrong-checkbox">
+              <span class="wrong-icon">✕</span>
+              <span>間違えた</span>
             </label>
           </div>
         </div>
@@ -391,6 +417,7 @@
           <button type="button" id="btn-retry-all" class="btn btn-secondary btn-sm">同じ問題セットを再演習</button>
           <button type="button" id="btn-retry-flagged" class="btn btn-secondary btn-sm">見直し問題のみ再演習</button>
           <button type="button" id="btn-retry-unknown" class="btn btn-unknown-soft btn-sm">わからない問題のみ再演習</button>
+          <button type="button" id="btn-retry-wrong" class="btn btn-wrong-soft btn-sm">間違えた問題のみ再演習</button>
           <button type="button" id="btn-export-obsidian-session" class="btn btn-obsidian btn-sm">Obsidianまとめ出力</button>
           <button type="button" id="btn-export-csv" class="btn btn-secondary btn-sm">解答結果をCSV出力</button>
           <button type="button" id="btn-back-home" class="btn btn-primary btn-sm">トップ画面へ戻る</button>
@@ -436,7 +463,8 @@
             <button type="button" class="rev-filter-btn" data-rfilter="unanswered">未解答</button>
             <button type="button" class="rev-filter-btn" data-rfilter="flagged">見直しフラグ付</button>
             <button type="button" class="rev-filter-btn" data-rfilter="unknown">わからないのみ</button>
-            <button type="button" class="rev-filter-btn hidden" id="btn-rfilter-wrong" data-rfilter="wrong">誤答のみ</button>
+            <button type="button" class="rev-filter-btn" data-rfilter="stored-wrong">間違い格納済</button>
+            <button type="button" class="rev-filter-btn hidden" id="btn-rfilter-wrong" data-rfilter="wrong">自動採点誤答</button>
           </div>
           <div class="review-view-note muted" id="review-showing-count"></div>
         </div>

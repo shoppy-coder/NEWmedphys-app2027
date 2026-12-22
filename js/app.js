@@ -214,19 +214,118 @@
     return undefined;
   }
 
+  const UNDERSTANDING_META = {
+    1: { mark: "△", label: "要復習", cls: "lv1", title: "理解度1：要復習（まだ理解できていない）" },
+    2: { mark: "○", label: "もう少し", cls: "lv2", title: "理解度2：もう少し（曖昧・要確認）" },
+    3: { mark: "◎", label: "理解済", cls: "lv3", title: "理解度3：理解済（しっかり理解した）" }
+  };
+
+  function getQuestionUnderstanding(qId, statsOpt) {
+    const stats = statsOpt || getSolvedStats();
+    const lv = Number((stats[qId] && stats[qId].understanding) || 0);
+    return (lv === 1 || lv === 2 || lv === 3) ? lv : 0;
+  }
+
+  function isQuestionWrongStored(qId, statsOpt) {
+    const stats = statsOpt || getSolvedStats();
+    return !!(stats[qId] && stats[qId].wrong);
+  }
+
+  function buildUnderstandingPickerHtml(level, compact) {
+    const lv = Number(level || 0);
+    return `
+      <div class="understanding-picker ${compact ? "is-compact" : ""}" role="group" aria-label="理解度（3段階）">
+        <span class="understanding-label">理解度：</span>
+        ${[1, 2, 3].map((n) => {
+          const m = UNDERSTANDING_META[n];
+          const active = lv === n;
+          return `<button type="button" class="und-btn und-${m.cls} ${active ? "active" : ""}" data-level="${n}" aria-pressed="${active ? "true" : "false"}" title="${m.title}">${m.mark} ${m.label}</button>`;
+        }).join("")}
+      </div>
+    `;
+  }
+
+  function setQuestionUnderstanding(qId, level) {
+    if (!qId) return 0;
+    const stats = getSolvedStats();
+    const cur = stats[qId] || { attempts: 0, lastFlagged: false, lastUnknown: false, wrong: false, understanding: 0 };
+    const nextLv = cur.understanding === level ? 0 : level;
+    const nowIso = new Date().toISOString();
+    cur.understanding = nextLv;
+    cur.understandingAt = nowIso;
+    if ((cur.attempts || 0) === 0 && !cur.lastFlagged && !cur.lastUnknown && !cur.wrong && !cur.understanding) {
+      delete stats[qId];
+    } else {
+      stats[qId] = cur;
+    }
+    saveJSON(STORAGE_KEYS.SOLVED_STATS, stats);
+
+    const savedMap = getSavedResponses();
+    if (savedMap[qId]) {
+      savedMap[qId].understanding = nextLv;
+      savedMap[qId].updatedAt = nowIso;
+      saveJSON(STORAGE_KEYS.SAVED_RESPONSES, savedMap);
+    }
+
+    if (state.session) {
+      if (!state.session.understandings) state.session.understandings = {};
+      state.session.understandings[qId] = nextLv;
+      saveResume();
+    }
+    triggerAutoSync();
+    return nextLv;
+  }
+
+  function setQuestionWrongVault(qId, isWrong) {
+    if (!qId) return false;
+    const stats = getSolvedStats();
+    const cur = stats[qId] || { attempts: 0, lastFlagged: false, lastUnknown: false, wrong: false, understanding: 0 };
+    const next = !!isWrong;
+    const nowIso = new Date().toISOString();
+    cur.wrong = next;
+    cur.wrongAt = nowIso;
+    if ((cur.attempts || 0) === 0 && !cur.lastFlagged && !cur.lastUnknown && !cur.wrong && !cur.understanding) {
+      delete stats[qId];
+    } else {
+      stats[qId] = cur;
+    }
+    saveJSON(STORAGE_KEYS.SOLVED_STATS, stats);
+
+    const savedMap = getSavedResponses();
+    if (savedMap[qId]) {
+      savedMap[qId].wrong = next;
+      savedMap[qId].updatedAt = nowIso;
+      saveJSON(STORAGE_KEYS.SAVED_RESPONSES, savedMap);
+    }
+
+    if (state.session) {
+      if (!state.session.wrongs) state.session.wrongs = {};
+      state.session.wrongs[qId] = next;
+      saveResume();
+    }
+    triggerAutoSync();
+    return next;
+  }
+
   function persistQuestionRecord(q, opts) {
     if (!q || !state.session) return;
     const s = state.session;
     const ans = s.answers[q.id];
     const flag = !!s.flags[q.id];
     const unknown = !!(s.unknowns && s.unknowns[q.id]);
+    const stats = getSolvedStats();
+    const prevStat = stats[q.id] || {};
+    const wrong = s.wrongs && typeof s.wrongs[q.id] === "boolean" ? s.wrongs[q.id] : !!prevStat.wrong;
+    const understanding = (s.understandings && typeof s.understandings[q.id] === "number")
+      ? s.understandings[q.id]
+      : (prevStat.understanding || 0);
     const elim = (s.eliminated && s.eliminated[q.id]) || {};
     const elimKeys = Object.keys(elim).filter((k) => elim[k]);
     const touched = isQuestionAnswered(q, ans) || isQuestionPartiallyAnswered(q, ans);
 
     // 1. 問題ごとの回答記録を永続保存（次回再開時に復元するため）
     const savedMap = getSavedResponses();
-    if (!touched && !flag && !unknown && elimKeys.length === 0) {
+    if (!touched && !flag && !unknown && !wrong && !understanding && elimKeys.length === 0) {
       delete savedMap[q.id];
     } else {
       const cleanElim = {};
@@ -235,6 +334,8 @@
         answer: touched ? cloneAnswerValue(ans) : (q.type === "descriptive" ? {} : []),
         flag,
         unknown,
+        wrong,
+        understanding,
         eliminated: cleanElim,
         updatedAt: new Date().toISOString()
       };
@@ -242,8 +343,7 @@
     saveJSON(STORAGE_KEYS.SAVED_RESPONSES, savedMap);
 
     // 2. 進捗統計（SOLVED_STATS）も即座に同期（途中中断してもホーム進捗バーに反映）
-    const stats = getSolvedStats();
-    const cur = stats[q.id] || { attempts: 0, lastFlagged: false, lastUnknown: false };
+    const cur = stats[q.id] || { attempts: 0, lastFlagged: false, lastUnknown: false, wrong: false, understanding: 0 };
     if (touched) {
       cur.attempts = Math.max(1, cur.attempts || 0);
     } else if (opts && opts.clearAttemptsIfEmpty) {
@@ -251,7 +351,9 @@
     }
     cur.lastFlagged = flag;
     cur.lastUnknown = unknown;
-    if ((cur.attempts || 0) === 0 && !cur.lastFlagged && !cur.lastUnknown) {
+    cur.wrong = wrong;
+    cur.understanding = understanding;
+    if ((cur.attempts || 0) === 0 && !cur.lastFlagged && !cur.lastUnknown && !cur.wrong && !cur.understanding) {
       delete stats[q.id];
     } else {
       stats[q.id] = cur;
@@ -273,12 +375,19 @@
         delete stats[id];
       } else {
         const prev = savedMap[id];
-        if (prev && (prev.flag || prev.unknown)) {
+        const prevSt = stats[id];
+        const keepFlag = !!((prev && prev.flag) || (prevSt && prevSt.lastFlagged));
+        const keepUnk = !!((prev && prev.unknown) || (prevSt && prevSt.lastUnknown));
+        const keepWrong = !!((prev && prev.wrong) || (prevSt && prevSt.wrong));
+        const keepUnd = Number((prev && prev.understanding) || (prevSt && prevSt.understanding) || 0);
+        if (keepFlag || keepUnk || keepWrong || keepUnd > 0) {
           const q = QUESTION_BY_ID[id];
           savedMap[id] = {
             answer: q && q.type === "descriptive" ? {} : [],
-            flag: !!prev.flag,
-            unknown: !!prev.unknown,
+            flag: keepFlag,
+            unknown: keepUnk,
+            wrong: keepWrong,
+            understanding: keepUnd,
             eliminated: {},
             updatedAt: new Date().toISOString()
           };
@@ -287,7 +396,7 @@
         }
         if (stats[id]) {
           stats[id].attempts = 0;
-          if (!stats[id].lastFlagged && !stats[id].lastUnknown) delete stats[id];
+          if (!stats[id].lastFlagged && !stats[id].lastUnknown && !stats[id].wrong && !stats[id].understanding) delete stats[id];
         }
       }
     });
@@ -338,7 +447,13 @@
     timerInterval: null,
     navFilter: "all",
     reviewFilter: "all",
-    reviewReturnToCbt: false
+    reviewReturnToCbt: false,
+    wrongVaultFilter: {
+      format: "choice",
+      understanding: "all",
+      subject: "all",
+      sort: "recent"
+    }
   };
 
   function rebuildDescriptiveTree() {
@@ -514,7 +629,18 @@
     renderMajorCards();
     renderYearGrid();
     if (!isDesc) renderRandomPanel();
+    updateWrongTabBadge();
+    renderWrongVault();
     updateLaunchSummary();
+  }
+
+  function updateWrongTabBadge() {
+    const badge = $("tab-wrong-badge");
+    if (!badge) return;
+    const stats = getSolvedStats();
+    const totalWrong = Object.keys(stats).filter((id) => stats[id] && stats[id].wrong && QUESTION_BY_ID[id]).length;
+    badge.textContent = String(totalWrong);
+    badge.classList.toggle("hidden", totalWrong === 0);
   }
 
   // ---------------- 進捗計算・プログレスバー描画ヘルパー ----------------
@@ -524,14 +650,16 @@
     let solved = 0;
     let flagged = 0;
     let unknown = 0;
+    let wrong = 0;
     uniqueIds.forEach((id) => {
       const st = stats[id];
       if (st && st.attempts > 0) solved += 1;
       if (st && st.lastFlagged) flagged += 1;
       if (st && st.lastUnknown) unknown += 1;
+      if (st && st.wrong) wrong += 1;
     });
     const pct = total > 0 ? Math.round((solved / total) * 100) : 0;
-    return { total, solved, remaining: total - solved, flagged, unknown, pct };
+    return { total, solved, remaining: total - solved, flagged, unknown, wrong, pct };
   }
 
   function getSubjectQuestionIds(subj, isDesc) {
@@ -587,13 +715,14 @@
     }
     const prog = calcIdsProgress(ids, stats);
     const pctCls = getProgPctClass(prog.pct);
-    const hasAnyRecords = prog.solved > 0 || prog.flagged > 0 || prog.unknown > 0;
+    const hasAnyRecords = prog.solved > 0 || prog.flagged > 0 || prog.unknown > 0 || prog.wrong > 0;
     box.innerHTML = `
       <div class="overall-progress-top">
         <div class="overall-progress-title">
           <span>${escapeHtml(label)}</span>
           ${prog.flagged > 0 ? `<span class="prog-flag-pill" title="見直しフラグが付いている問題">⚑ 要見直し ${prog.flagged}${unit}</span>` : ""}
           ${prog.unknown > 0 ? `<span class="prog-unknown-pill" title="「わからない」マークが付いている問題">? わからない ${prog.unknown}${unit}</span>` : ""}
+          ${prog.wrong > 0 ? `<span class="prog-wrong-pill" title="間違い格納庫に入っている問題">✕ 間違い格納庫 ${prog.wrong}${unit}</span>` : ""}
         </div>
         <div class="overall-progress-nums">
           <span>演習済 <strong>${prog.solved}</strong> / ${prog.total}${unit}</span>
@@ -604,7 +733,9 @@
       ${buildProgTrackHtml(prog.pct, "prog-lg", label)}
       <div class="overall-progress-actions">
         <div class="overall-progress-actions-left">
-          ${prog.unknown > 0 ? `<button type="button" id="btn-home-study-unknown" class="btn btn-unknown-soft btn-sm">? 「わからない」問題を勉強し直す（${prog.unknown}${unit}）</button>` : `<span class="muted" style="font-size:0.78rem;">※ 解答は自動で記録され、同じ分野・年度を開くと続きから再開できます</span>`}
+          ${prog.wrong > 0 ? `<button type="button" id="btn-home-study-wrong" class="btn btn-wrong-soft btn-sm">✕ 間違い格納庫を復習（${prog.wrong}${unit}）</button>` : ""}
+          ${prog.unknown > 0 ? `<button type="button" id="btn-home-study-unknown" class="btn btn-unknown-soft btn-sm">? 「わからない」問題を勉強し直す（${prog.unknown}${unit}）</button>` : ""}
+          ${prog.wrong === 0 && prog.unknown === 0 ? `<span class="muted" style="font-size:0.78rem;">※ 解答は自動で記録され、同じ分野・年度を開くと続きから再開できます</span>` : ""}
         </div>
         <div class="overall-progress-actions-right">
           <button type="button" id="btn-open-reset-modal" class="btn btn-reset-outline btn-sm" ${hasAnyRecords ? "" : "disabled"} title="回答記録をリセットして一からやり直す">回答をリセット</button>
@@ -612,6 +743,14 @@
       </div>
     `;
 
+    const studyWrongBtn = $("btn-home-study-wrong");
+    if (studyWrongBtn) {
+      studyWrongBtn.addEventListener("click", () => {
+        state.wrongVaultFilter.format = state.examFormat;
+        state.homeMode = "wrong";
+        renderHome();
+      });
+    }
     const studyUnknownBtn = $("btn-home-study-unknown");
     if (studyUnknownBtn) {
       studyUnknownBtn.addEventListener("click", () => startUnknownStudySession(ids));
@@ -620,6 +759,295 @@
     if (resetBtn) {
       resetBtn.addEventListener("click", openResetAnswersModal);
     }
+  }
+
+  function getQuestionFormatKey(q) {
+    if (!q) return "choice";
+    if (q.type === "descriptive") return "descriptive";
+    return q.domain === "medbio" ? "medbio" : "choice";
+  }
+
+  function renderWrongVault() {
+    const root = $("wrong-vault-root");
+    if (!root) return;
+    const stats = getSolvedStats();
+    const f = state.wrongVaultFilter;
+
+    // 形式別に間違い格納庫の問題を集計
+    const byFormat = { choice: [], medbio: [], descriptive: [] };
+    Object.keys(stats).forEach((id) => {
+      const st = stats[id];
+      const q = QUESTION_BY_ID[id];
+      if (!st || !st.wrong || !q) return;
+      byFormat[getQuestionFormatKey(q)].push({
+        q,
+        st,
+        understanding: getQuestionUnderstanding(id, stats),
+        wrongAt: st.wrongAt || ""
+      });
+    });
+
+    const totalAll = byFormat.choice.length + byFormat.medbio.length + byFormat.descriptive.length;
+    // 現在のフィルタ形式が空で、他形式に格納問題がある場合は最初にヒットする形式を案内できるように維持
+    if (!byFormat[f.format]) f.format = state.examFormat;
+    const fmtItems = byFormat[f.format];
+    const isDesc = f.format === "descriptive";
+    const unit = isDesc ? "題" : "問";
+    const fmtName = f.format === "descriptive" ? "記述問題" : (f.format === "medbio" ? "医学生物・選択" : "物理工学・選択");
+
+    // 科目リスト（現在の形式内の格納問題から生成）
+    const subjectNames = Array.from(new Set(fmtItems.map((it) => it.q.subject)));
+    if (f.subject !== "all" && !subjectNames.includes(f.subject)) {
+      f.subject = "all";
+    }
+
+    // 理解度別カウント
+    const undCounts = { all: fmtItems.length, 1: 0, 2: 0, 3: 0, 0: 0 };
+    fmtItems.forEach((it) => { undCounts[it.understanding] = (undCounts[it.understanding] || 0) + 1; });
+
+    // フィルタ適用
+    let filtered = fmtItems.filter((it) => {
+      if (f.subject !== "all" && it.q.subject !== f.subject) return false;
+      if (f.understanding !== "all" && String(it.understanding) !== String(f.understanding)) return false;
+      return true;
+    });
+
+    // 並び替え
+    if (f.sort === "understanding") {
+      filtered.sort((a, b) => {
+        const ua = a.understanding === 0 ? 1.5 : a.understanding;
+        const ub = b.understanding === 0 ? 1.5 : b.understanding;
+        if (ua !== ub) return ua - ub;
+        return a.q.year - b.q.year || (a.q.number || a.q.orderInYear || 0) - (b.q.number || b.q.orderInYear || 0);
+      });
+    } else if (f.sort === "chronological") {
+      filtered.sort((a, b) => a.q.year - b.q.year || (a.q.number || a.q.orderInYear || 0) - (b.q.number || b.q.orderInYear || 0));
+    } else {
+      filtered.sort((a, b) => {
+        const ta = a.wrongAt ? Date.parse(a.wrongAt) : 0;
+        const tb = b.wrongAt ? Date.parse(b.wrongAt) : 0;
+        if (tb !== ta) return tb - ta;
+        return b.q.year - a.q.year || (a.q.number || a.q.orderInYear || 0) - (b.q.number || b.q.orderInYear || 0);
+      });
+    }
+
+    const lv1Items = fmtItems.filter((it) => it.understanding === 1);
+
+    root.innerHTML = `
+      <div class="vault-control-card">
+        <div class="vault-format-tabs" role="group" aria-label="格納庫の出題形式切替">
+          <button type="button" class="vault-fmt-btn ${f.format === "choice" ? "active" : ""}" data-vfmt="choice">
+            物理工学・選択 <span class="vault-cnt">${byFormat.choice.length}</span>
+          </button>
+          <button type="button" class="vault-fmt-btn ${f.format === "medbio" ? "active" : ""}" data-vfmt="medbio">
+            医学生物・選択 <span class="vault-cnt">${byFormat.medbio.length}</span>
+          </button>
+          <button type="button" class="vault-fmt-btn ${f.format === "descriptive" ? "active" : ""}" data-vfmt="descriptive">
+            記述問題 <span class="vault-cnt">${byFormat.descriptive.length}</span>
+          </button>
+        </div>
+
+        <div class="vault-filter-row">
+          <div class="vault-und-chips" role="group" aria-label="理解度で絞り込み">
+            <button type="button" class="vault-chip ${f.understanding === "all" ? "active" : ""}" data-vund="all">すべて (${undCounts.all})</button>
+            <button type="button" class="vault-chip is-lv1 ${f.understanding === "1" ? "active" : ""}" data-vund="1">△ 要復習 (${undCounts[1]})</button>
+            <button type="button" class="vault-chip is-lv2 ${f.understanding === "2" ? "active" : ""}" data-vund="2">○ もう少し (${undCounts[2]})</button>
+            <button type="button" class="vault-chip is-lv3 ${f.understanding === "3" ? "active" : ""}" data-vund="3">◎ 理解済 (${undCounts[3]})</button>
+            <button type="button" class="vault-chip ${f.understanding === "0" ? "active" : ""}" data-vund="0">未評価 (${undCounts[0]})</button>
+          </div>
+          <div class="vault-selects">
+            <select id="vault-subject-select" aria-label="科目で絞り込み">
+              <option value="all">すべての科目</option>
+              ${subjectNames.map((sn) => `<option value="${escapeHtml(sn)}" ${f.subject === sn ? "selected" : ""}>${escapeHtml(sn)}</option>`).join("")}
+            </select>
+            <select id="vault-sort-select" aria-label="並び替え">
+              <option value="recent" ${f.sort === "recent" ? "selected" : ""}>格納が新しい順</option>
+              <option value="understanding" ${f.sort === "understanding" ? "selected" : ""}>理解度が低い順</option>
+              <option value="chronological" ${f.sort === "chronological" ? "selected" : ""}>年度・問番号順</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="vault-launch-row">
+          <div class="vault-launch-btns">
+            <button type="button" id="btn-vault-start-seq" class="btn btn-primary btn-sm" ${filtered.length === 0 ? "disabled" : ""}>
+              表示中の ${filtered.length}${unit}をまとめて演習
+            </button>
+            <button type="button" id="btn-vault-start-rand" class="btn btn-secondary btn-sm" ${filtered.length === 0 ? "disabled" : ""}>
+              ランダム順で演習
+            </button>
+            ${lv1Items.length > 0 ? `<button type="button" id="btn-vault-start-lv1" class="btn btn-wrong-soft btn-sm">△ 要復習のみ集中演習（${lv1Items.length}${unit}）</button>` : ""}
+          </div>
+          <div class="muted" style="font-size:0.8rem;">全形式合計：${totalAll}件格納中</div>
+        </div>
+      </div>
+
+      <div id="wrong-vault-list" class="wrong-vault-list"></div>
+    `;
+
+    root.querySelectorAll(".vault-fmt-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.wrongVaultFilter.format = btn.dataset.vfmt;
+        state.wrongVaultFilter.subject = "all";
+        renderWrongVault();
+      });
+    });
+    root.querySelectorAll(".vault-chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.wrongVaultFilter.understanding = btn.dataset.vund;
+        renderWrongVault();
+      });
+    });
+    $("vault-subject-select").addEventListener("change", (e) => {
+      state.wrongVaultFilter.subject = e.target.value;
+      renderWrongVault();
+    });
+    $("vault-sort-select").addEventListener("change", (e) => {
+      state.wrongVaultFilter.sort = e.target.value;
+      renderWrongVault();
+    });
+
+    const launchVault = (items, shuffle, titlePrefix) => {
+      if (!items || items.length === 0) return;
+      const qs = shuffle ? shuffleArray(items.map((it) => it.q)) : items.map((it) => it.q);
+      startSession({
+        format: f.format,
+        title: `${titlePrefix}${fmtName}（${qs.length}${unit}）`,
+        questions: qs,
+        selectedMajorKeys: [],
+        timerMode: "countup",
+        limitSeconds: 0,
+        hideSource: false,
+        freshAnswers: true
+      });
+    };
+
+    $("btn-vault-start-seq").addEventListener("click", () => launchVault(filtered, false, "【間違い格納庫】"));
+    $("btn-vault-start-rand").addEventListener("click", () => launchVault(filtered, true, "【間違い格納庫・ランダム】"));
+    const lv1Btn = $("btn-vault-start-lv1");
+    if (lv1Btn) {
+      lv1Btn.addEventListener("click", () => launchVault(lv1Items, false, "【間違い格納庫・△要復習】"));
+    }
+
+    const listEl = $("wrong-vault-list");
+    if (filtered.length === 0) {
+      listEl.innerHTML = `
+        <div class="vault-empty-card">
+          <div class="vault-empty-title">${fmtItems.length === 0 ? `${fmtName}の間違い格納庫は空です` : "条件に一致する問題はありません"}</div>
+          <p class="muted" style="margin:6px 0 0;">
+            ${fmtItems.length === 0
+              ? "CBT試験画面や解答見直し画面で <strong>「✕ 間違えた」</strong> を押すと、ここに問題が格納されます（暫定正解が登録されている問題で誤答した場合も自動で格納されます）。"
+              : "理解度や科目の絞り込み条件を変更してみてください。"}
+          </p>
+        </div>
+      `;
+      return;
+    }
+
+    filtered.forEach((it) => {
+      const q = it.q;
+      const qTitle = q.type === "descriptive"
+        ? `${q.year}年度 ${q.examSubject} ${q.problemLabel}（${q.theme}）`
+        : `${q.year}年度 問${q.number}`;
+      const rawPreview = htmlToCleanText(q.type === "descriptive" ? q.stem : q.text);
+      const preview = rawPreview.length > 135 ? rawPreview.slice(0, 135) + "…" : rawPreview;
+      const hasFig = !!(q.figure || q.stemFigure);
+      const dateStr = it.wrongAt
+        ? new Date(it.wrongAt).toLocaleDateString("ja-JP", { month: "2-digit", day: "2-digit" })
+        : "";
+
+      const card = document.createElement("article");
+      card.className = "vault-q-card";
+      card.innerHTML = `
+        <div class="vault-q-head">
+          <div class="vault-q-meta">
+            <span class="rev-badge num">${escapeHtml(qTitle)}</span>
+            <span class="rev-badge src">${escapeHtml(q.subject)} ｜ ${escapeHtml(q.major)}</span>
+            ${hasFig ? `<span class="vault-fig-tag">図表あり</span>` : ""}
+            ${dateStr ? `<span class="muted" style="font-size:0.75rem;">格納: ${dateStr}</span>` : ""}
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm vault-remove-btn" title="理解できたので間違い格納庫から外す">✓ 格納庫から外す</button>
+        </div>
+        <div class="vault-q-preview">${escapeHtml(preview)}</div>
+        <div class="vault-q-footer">
+          ${buildUnderstandingPickerHtml(it.understanding, true)}
+          <div class="vault-q-actions">
+            <button type="button" class="btn btn-primary btn-sm vault-solve-one">この1問を解く</button>
+            <button type="button" class="btn btn-secondary btn-sm vault-review-one">解答・メモを見る</button>
+          </div>
+        </div>
+      `;
+
+      card.querySelectorAll(".und-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const lv = parseInt(btn.dataset.level, 10);
+          setQuestionUnderstanding(q.id, lv);
+          renderWrongVault();
+        });
+      });
+
+      card.querySelector(".vault-remove-btn").addEventListener("click", () => {
+        setQuestionWrongVault(q.id, false);
+        updateWrongTabBadge();
+        renderOverallProgress();
+        renderWrongVault();
+        showToast(`${qTitle} を間違い格納庫から外しました`);
+      });
+
+      card.querySelector(".vault-solve-one").addEventListener("click", () => {
+        startSession({
+          format: f.format,
+          title: `【間違い復習】${qTitle}`,
+          questions: [q],
+          selectedMajorKeys: [],
+          timerMode: "countup",
+          limitSeconds: 0,
+          hideSource: false,
+          freshAnswers: true
+        });
+      });
+
+      card.querySelector(".vault-review-one").addEventListener("click", () => {
+        openSingleQuestionReview(q, f.format);
+      });
+
+      listEl.appendChild(card);
+    });
+  }
+
+  function openSingleQuestionReview(q, formatKey) {
+    const savedMap = getSavedResponses();
+    const stats = getSolvedStats();
+    const rec = savedMap[q.id];
+    const st = stats[q.id] || {};
+    const answers = {};
+    if (rec && rec.answer !== undefined) answers[q.id] = cloneAnswerValue(rec.answer);
+    state.session = {
+      id: "vault_view_" + Date.now(),
+      format: formatKey || getQuestionFormatKey(q),
+      title: `【間違い格納庫】${q.type === "descriptive" ? q.title : `${q.year}年度 問${q.number}`}`,
+      questions: [q],
+      questionIds: [q.id],
+      selectedMajorKeys: [],
+      currentIndex: 0,
+      answers,
+      flags: st.lastFlagged ? { [q.id]: true } : {},
+      unknowns: st.lastUnknown ? { [q.id]: true } : {},
+      wrongs: st.wrong ? { [q.id]: true } : {},
+      understandings: { [q.id]: getQuestionUnderstanding(q.id, stats) },
+      eliminated: {},
+      memo: "",
+      timerMode: "countup",
+      limitSeconds: 0,
+      elapsedSeconds: 0,
+      paused: false,
+      hideSource: false,
+      startedAt: new Date().toISOString()
+    };
+    state.reviewReturnToCbt = false;
+    state.reviewFilter = "all";
+    renderReviewScreen();
+    showScreen("review");
   }
 
   function startUnknownStudySession(scopeIds) {
@@ -1112,6 +1540,7 @@
       yrWrap.addEventListener("change", recalc);
       subjWrap.addEventListener("change", recalc);
       $("rand-only-unsolved").addEventListener("change", recalc);
+      $("rand-only-wrong").addEventListener("change", recalc);
       $("rand-only-flagged").addEventListener("change", recalc);
       $("rand-only-unknown").addEventListener("change", recalc);
       randomEventsBound = true;
@@ -1152,12 +1581,16 @@
     const yrs = new Set(Array.from(document.querySelectorAll(".rand-yr:checked")).map((el) => parseInt(el.value, 10)));
     const subjs = new Set(Array.from(document.querySelectorAll(".rand-subj:checked")).map((el) => el.value));
     const onlyUnsolved = $("rand-only-unsolved").checked;
+    const onlyWrong = $("rand-only-wrong").checked;
     const onlyFlagged = $("rand-only-flagged").checked;
     const onlyUnknown = $("rand-only-unknown").checked;
     const stats = getSolvedStats();
     const sourceList = state.examFormat === "medbio" ? ALL_MEDBIO : ALL_QUESTIONS;
 
     let pool = sourceList.filter((q) => yrs.has(q.year) && subjs.has(q.subject));
+    if (onlyWrong) {
+      pool = pool.filter((q) => stats[q.id] && stats[q.id].wrong);
+    }
     if (onlyFlagged) {
       pool = pool.filter((q) => stats[q.id] && stats[q.id].lastFlagged);
     }
@@ -1202,6 +1635,10 @@
     document.querySelectorAll(".mode-tab").forEach((tab) => {
       tab.addEventListener("click", () => {
         state.homeMode = tab.dataset.mode;
+        if (state.homeMode === "wrong") {
+          state.wrongVaultFilter.format = state.examFormat;
+          renderWrongVault();
+        }
         document.querySelectorAll(".mode-tab").forEach((t) => t.classList.toggle("active", t === tab));
         document.querySelectorAll(".mode-panel").forEach((p) => p.classList.toggle("active", p.id === `panel-${state.homeMode}`));
         $("category-launch-bar").classList.toggle("hidden", state.homeMode !== "category");
@@ -1366,6 +1803,8 @@
     const answers = {};
     const flags = {};
     const unknowns = {};
+    const wrongs = {};
+    const understandings = {};
     const eliminated = {};
 
     questions.forEach((q) => {
@@ -1373,6 +1812,9 @@
       const st = stats[q.id];
       if ((rec && rec.flag) || (st && st.lastFlagged)) flags[q.id] = true;
       if ((rec && rec.unknown) || (st && st.lastUnknown)) unknowns[q.id] = true;
+      if ((rec && rec.wrong) || (st && st.wrong)) wrongs[q.id] = true;
+      const lv = getQuestionUnderstanding(q.id, stats);
+      if (lv > 0) understandings[q.id] = lv;
       if (!freshAnswers && rec) {
         if (rec.answer !== undefined) {
           const cloned = cloneAnswerValue(rec.answer);
@@ -1405,6 +1847,8 @@
       answers,           // choice: { id: ["b"] } / descriptive: { id: { 1: { text:"", blanks:{} } } }
       flags,             // { id: true }
       unknowns,          // { id: true }
+      wrongs,            // { id: true }
+      understandings,    // { id: 1|2|3 }
       eliminated,        // choice only: { id: { a: true } }
       memo: "",
       timerMode,         // "countdown" | "countup"
@@ -1521,12 +1965,17 @@
     const total = s.questions.length;
     const isFlagged = !!s.flags[q.id];
     const isUnknown = !!(s.unknowns && s.unknowns[q.id]);
+    const isWrong = isQuestionWrongStored(q.id);
+    const undLv = getQuestionUnderstanding(q.id);
     const isDesc = q.type === "descriptive";
 
     $("cbt-flag-checkbox").checked = isFlagged;
     $("cbt-flag-label").classList.toggle("flagged", isFlagged);
     $("cbt-unknown-checkbox").checked = isUnknown;
     $("cbt-unknown-label").classList.toggle("is-unknown", isUnknown);
+    $("cbt-wrong-checkbox").checked = isWrong;
+    $("cbt-wrong-label").classList.toggle("is-wrong", isWrong);
+    syncCbtUnderstandingUI(undLv);
 
     if (isDesc) {
       renderDescriptiveQuestion(q, total);
@@ -1545,6 +1994,16 @@
     if (scrollEl) {
       scrollEl.scrollTop = preserveScroll ? prevScrollTop : 0;
     }
+  }
+
+  function syncCbtUnderstandingUI(level) {
+    const picker = $("cbt-understanding-picker");
+    if (!picker) return;
+    picker.querySelectorAll(".und-btn").forEach((btn) => {
+      const active = Number(btn.dataset.level) === Number(level || 0);
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
   }
 
   function renderChoiceQuestion(q, total) {
@@ -1903,6 +2362,7 @@
     const grid = $("cbt-nav-grid");
     grid.innerHTML = "";
     const isDesc = s.format === "descriptive";
+    const stats = getSolvedStats();
 
     s.questions.forEach((q, idx) => {
       const ans = s.answers[q.id];
@@ -1910,6 +2370,9 @@
       const partial = isQuestionPartiallyAnswered(q, ans);
       const flagged = !!s.flags[q.id];
       const unknown = !!(s.unknowns && s.unknowns[q.id]);
+      const isWrong = isQuestionWrongStored(q.id, stats);
+      const undLv = getQuestionUnderstanding(q.id, stats);
+      const undMeta = UNDERSTANDING_META[undLv] || null;
 
       if (state.navFilter === "unanswered" && answered) return;
       if (state.navFilter === "flagged" && !flagged) return;
@@ -1917,7 +2380,7 @@
 
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "nav-cell" + (answered ? " answered" : "") + (idx === s.currentIndex ? " current" : "");
+      btn.className = "nav-cell" + (answered ? " answered" : "") + (idx === s.currentIndex ? " current" : "") + (isWrong ? " has-wrong" : "");
       btn.dataset.idx = String(idx);
       btn.title = "クリック：問題へ移動 ／ ダブルクリック：この問題の解答へ";
       let ansText = "−";
@@ -1931,6 +2394,8 @@
       btn.innerHTML = `
         ${unknown ? '<span class="nav-cell-unknown" title="わからない">?</span>' : ""}
         ${flagged ? '<span class="nav-cell-flag" title="後で見直す">⚑</span>' : ""}
+        ${isWrong ? '<span class="nav-cell-wrong" title="間違い格納庫に格納済">✕</span>' : ""}
+        ${undMeta ? `<span class="nav-cell-und is-${undMeta.cls}" title="${undMeta.title}">${undMeta.mark}</span>` : ""}
         <span class="nav-cell-num">${idx + 1}</span>
         <span class="nav-cell-ans">${ansText}</span>
       `;
@@ -2023,6 +2488,28 @@
       saveResume();
       renderNavGrid();
       updateProgressHeader();
+    });
+
+    $("cbt-wrong-checkbox").addEventListener("change", (e) => {
+      const s = state.session;
+      const q = s.questions[s.currentIndex];
+      const checked = e.target.checked;
+      $("cbt-wrong-label").classList.toggle("is-wrong", checked);
+      setQuestionWrongVault(q.id, checked);
+      renderNavGrid();
+      showToast(checked ? "間違い格納庫に追加しました" : "間違い格納庫から外しました");
+    });
+
+    $("cbt-understanding-picker").querySelectorAll(".und-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (!state.session) return;
+        const q = state.session.questions[state.session.currentIndex];
+        if (!q) return;
+        const lv = parseInt(btn.dataset.level, 10);
+        const nextLv = setQuestionUnderstanding(q.id, lv);
+        syncCbtUnderstandingUI(nextLv);
+        renderNavGrid();
+      });
     });
 
     $("btn-prev-q").addEventListener("click", () => {
@@ -2163,6 +2650,7 @@
 
     const stats = getSolvedStats();
     const savedMap = getSavedResponses();
+    const answerMap = getMergedAnswers();
     const nowIso = new Date().toISOString();
     let answeredCount = 0, flaggedCount = 0, unknownCount = 0;
     s.questions.forEach((q) => {
@@ -2174,11 +2662,28 @@
       if (complete) answeredCount++;
       if (flag) flaggedCount++;
       if (unknown) unknownCount++;
-      if (!stats[q.id]) stats[q.id] = { attempts: 0, lastFlagged: false, lastUnknown: false };
+      if (!stats[q.id]) stats[q.id] = { attempts: 0, lastFlagged: false, lastUnknown: false, wrong: false, understanding: 0 };
       if (touched) stats[q.id].attempts = Math.max(1, (stats[q.id].attempts || 0) + 1);
       stats[q.id].lastFlagged = flag;
       stats[q.id].lastUnknown = unknown;
 
+      // 暫定正解が登録されていて誤答した場合は、自動で間違い格納庫へ追加
+      if (q.type !== "descriptive") {
+        const picked = [...(ans || [])].sort();
+        const ansObj = answerMap[q.id];
+        if (picked.length > 0 && ansObj && Array.isArray(ansObj.correct) && ansObj.correct.length > 0) {
+          const corr = [...ansObj.correct].sort();
+          if (!arraysEqual(picked, corr)) {
+            stats[q.id].wrong = true;
+            stats[q.id].wrongAt = nowIso;
+            if (!s.wrongs) s.wrongs = {};
+            s.wrongs[q.id] = true;
+          }
+        }
+      }
+
+      const curWrong = !!stats[q.id].wrong;
+      const curUnd = stats[q.id].understanding || 0;
       const prevRec = savedMap[q.id];
       if (touched) {
         const elim = (s.eliminated && s.eliminated[q.id]) || {};
@@ -2188,19 +2693,25 @@
           answer: cloneAnswerValue(ans),
           flag,
           unknown,
+          wrong: curWrong,
+          understanding: curUnd,
           eliminated: cleanElim,
           updatedAt: nowIso
         };
       } else if (prevRec) {
         prevRec.flag = flag;
         prevRec.unknown = unknown;
+        prevRec.wrong = curWrong;
+        prevRec.understanding = curUnd;
         prevRec.updatedAt = nowIso;
         savedMap[q.id] = prevRec;
-      } else if (flag || unknown) {
+      } else if (flag || unknown || curWrong || curUnd > 0) {
         savedMap[q.id] = {
           answer: q.type === "descriptive" ? {} : [],
           flag,
           unknown,
+          wrong: curWrong,
+          understanding: curUnd,
           eliminated: {},
           updatedAt: nowIso
         };
@@ -2247,8 +2758,9 @@
 
     const isDesc = s.format === "descriptive";
     const answerMap = getMergedAnswers();
+    const stats = getSolvedStats();
     const total = s.questions.length;
-    let answered = 0, partial = 0, flagged = 0, unknown = 0, gradedCount = 0, correctCount = 0;
+    let answered = 0, partial = 0, flagged = 0, unknown = 0, storedWrong = 0, gradedCount = 0, correctCount = 0;
 
     s.questions.forEach((q) => {
       const a = s.answers[q.id];
@@ -2256,6 +2768,7 @@
       else if (isQuestionPartiallyAnswered(q, a)) partial++;
       if (s.flags[q.id]) flagged++;
       if (s.unknowns[q.id]) unknown++;
+      if (isQuestionWrongStored(q.id, stats)) storedWrong++;
       if (!isDesc) {
         const picked = a || [];
         const ansObj = answerMap[q.id];
@@ -2283,6 +2796,7 @@
       <div class="stat-card"><div class="stat-label">${isDesc ? "一部記述 / 未記述" : "未解答"}</div><div class="stat-value">${isDesc ? `${partial} / ${total - answered - partial}` : (total - answered)}</div></div>
       <div class="stat-card"><div class="stat-label">見直しフラグ</div><div class="stat-value amber">${flagged}</div></div>
       <div class="stat-card"><div class="stat-label">わからない</div><div class="stat-value rose">${unknown}</div></div>
+      <div class="stat-card"><div class="stat-label">間違い格納庫</div><div class="stat-value crimson">${storedWrong}</div></div>
       <div class="stat-card"><div class="stat-label">所要時間</div><div class="stat-value">${formatTime(s.elapsedSeconds)}</div></div>
     `;
     if (!isDesc && gradedCount > 0) {
@@ -2368,6 +2882,7 @@
 
     $("btn-retry-flagged").disabled = flagged === 0;
     $("btn-retry-unknown").disabled = unknown === 0;
+    if ($("btn-retry-wrong")) $("btn-retry-wrong").disabled = storedWrong === 0;
     renderReviewList();
   }
 
@@ -2376,6 +2891,7 @@
     if (!s.unknowns) s.unknowns = {};
     const isDesc = s.format === "descriptive";
     const answerMap = getMergedAnswers();
+    const stats = getSolvedStats();
     const listEl = $("review-question-list");
     listEl.innerHTML = "";
 
@@ -2390,6 +2906,8 @@
       const partial = isQuestionPartiallyAnswered(q, ans);
       const flagged = !!s.flags[q.id];
       const unknown = !!s.unknowns[q.id];
+      const isWrong = isQuestionWrongStored(q.id, stats);
+      const undLv = getQuestionUnderstanding(q.id, stats);
 
       if (isDesc) {
         const touched = answered || partial;
@@ -2397,9 +2915,10 @@
         if (state.reviewFilter === "unanswered" && touched) return;
         if (state.reviewFilter === "flagged" && !flagged) return;
         if (state.reviewFilter === "unknown" && !unknown) return;
+        if (state.reviewFilter === "stored-wrong" && !isWrong) return;
 
         shown++;
-        listEl.appendChild(buildDescriptiveReviewCard(q, idx, ans || {}, flagged, unknown, answerMap[q.id] || null));
+        listEl.appendChild(buildDescriptiveReviewCard(q, idx, ans || {}, flagged, unknown, isWrong, undLv, answerMap[q.id] || null));
       } else {
         const picked = [...(ans || [])].sort();
         const ansObj = answerMap[q.id] || null;
@@ -2410,10 +2929,11 @@
         if (state.reviewFilter === "unanswered" && answered) return;
         if (state.reviewFilter === "flagged" && !flagged) return;
         if (state.reviewFilter === "unknown" && !unknown) return;
+        if (state.reviewFilter === "stored-wrong" && !isWrong) return;
         if (state.reviewFilter === "wrong" && (isCorrect === null || isCorrect === true)) return;
 
         shown++;
-        listEl.appendChild(buildChoiceReviewCard(q, idx, picked, answered, flagged, unknown, ansObj, correct, isCorrect));
+        listEl.appendChild(buildChoiceReviewCard(q, idx, picked, answered, flagged, unknown, isWrong, undLv, ansObj, correct, isCorrect));
       }
     });
 
@@ -2424,7 +2944,7 @@
     }
   }
 
-  function buildChoiceReviewCard(q, idx, picked, answered, flagged, unknown, ansObj, correct, isCorrect) {
+  function buildChoiceReviewCard(q, idx, picked, answered, flagged, unknown, isWrong, undLv, ansObj, correct, isCorrect) {
     const card = document.createElement("article");
     card.className = "review-q-card";
     card.id = "review-card-" + idx;
@@ -2460,12 +2980,16 @@
 
     card.innerHTML = `
       <div class="review-q-head">
-        <div class="review-q-badges">
-          <span class="rev-badge num">問 ${idx + 1}</span>
-          <span class="rev-badge src">${q.year}年度 問${q.number} ｜ ${escapeHtml(q.subject)} ｜ ${escapeHtml(q.major)}</span>
-          ${q.selectCount === 2 ? `<span class="select-badge multi">2つ選択</span>` : ""}
-          ${flagged ? `<span class="rev-badge flag">⚑ 見直しフラグ</span>` : ""}
-          <button type="button" class="rev-unknown-toggle ${unknown ? "is-unknown" : ""}" title="クリックで「わからない」マークを切替">${unknown ? "? わからない（解除可）" : "+ わからない"}</button>
+        <div class="review-q-left-col">
+          <div class="review-q-badges">
+            <span class="rev-badge num">問 ${idx + 1}</span>
+            <span class="rev-badge src">${q.year}年度 問${q.number} ｜ ${escapeHtml(q.subject)} ｜ ${escapeHtml(q.major)}</span>
+            ${q.selectCount === 2 ? `<span class="select-badge multi">2つ選択</span>` : ""}
+            ${flagged ? `<span class="rev-badge flag">⚑ 見直しフラグ</span>` : ""}
+            <button type="button" class="rev-unknown-toggle ${unknown ? "is-unknown" : ""}" title="クリックで「わからない」マークを切替">${unknown ? "? わからない（解除可）" : "+ わからない"}</button>
+            <button type="button" class="rev-wrong-toggle ${isWrong ? "is-wrong" : ""}" title="間違い格納庫への追加／解除を切替">${isWrong ? "✕ 間違い格納済" : "+ 間違い格納庫へ"}</button>
+          </div>
+          ${buildUnderstandingPickerHtml(undLv, true)}
         </div>
         <div class="review-q-badges">
           ${userAnsBadge}
@@ -2508,6 +3032,21 @@
     if (revUnknownBtn) {
       revUnknownBtn.addEventListener("click", () => toggleReviewUnknown(q));
     }
+    const revWrongBtn = card.querySelector(".rev-wrong-toggle");
+    if (revWrongBtn) {
+      revWrongBtn.addEventListener("click", () => toggleReviewWrong(q));
+    }
+    card.querySelectorAll(".understanding-picker .und-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const lv = parseInt(btn.dataset.level, 10);
+        const nextLv = setQuestionUnderstanding(q.id, lv);
+        card.querySelectorAll(".understanding-picker .und-btn").forEach((b) => {
+          const active = Number(b.dataset.level) === nextLv;
+          b.classList.toggle("active", active);
+          b.setAttribute("aria-pressed", active ? "true" : "false");
+        });
+      });
+    });
     const gotoQBtn = card.querySelector(".rev-goto-q-btn");
     if (gotoQBtn) {
       gotoQBtn.addEventListener("click", () => returnToCbtQuestion(idx));
@@ -2532,7 +3071,7 @@
     return card;
   }
 
-  function buildDescriptiveReviewCard(q, idx, ansObj, flagged, unknown, savedNoteObj) {
+  function buildDescriptiveReviewCard(q, idx, ansObj, flagged, unknown, isWrong, undLv, savedNoteObj) {
     const card = document.createElement("article");
     card.className = "review-q-card";
     card.id = "review-card-" + idx;
@@ -2591,12 +3130,16 @@
 
     card.innerHTML = `
       <div class="review-q-head">
-        <div class="review-q-badges">
-          <span class="rev-badge num">第 ${idx + 1} 題</span>
-          <span class="rev-badge src">${escapeHtml(q.title)}</span>
-          <span class="select-badge desc">記述式・${q.subQuestions.length}設問</span>
-          ${flagged ? `<span class="rev-badge flag">⚑ 見直しフラグ</span>` : ""}
-          <button type="button" class="rev-unknown-toggle ${unknown ? "is-unknown" : ""}" title="クリックで「わからない」マークを切替">${unknown ? "? わからない（解除可）" : "+ わからない"}</button>
+        <div class="review-q-left-col">
+          <div class="review-q-badges">
+            <span class="rev-badge num">第 ${idx + 1} 題</span>
+            <span class="rev-badge src">${escapeHtml(q.title)}</span>
+            <span class="select-badge desc">記述式・${q.subQuestions.length}設問</span>
+            ${flagged ? `<span class="rev-badge flag">⚑ 見直しフラグ</span>` : ""}
+            <button type="button" class="rev-unknown-toggle ${unknown ? "is-unknown" : ""}" title="クリックで「わからない」マークを切替">${unknown ? "? わからない（解除可）" : "+ わからない"}</button>
+            <button type="button" class="rev-wrong-toggle ${isWrong ? "is-wrong" : ""}" title="間違い格納庫への追加／解除を切替">${isWrong ? "✕ 間違い格納済" : "+ 間違い格納庫へ"}</button>
+          </div>
+          ${buildUnderstandingPickerHtml(undLv, true)}
         </div>
         <div class="review-q-badges">
           ${statusBadge}
@@ -2637,6 +3180,21 @@
     if (revUnknownBtn) {
       revUnknownBtn.addEventListener("click", () => toggleReviewUnknown(q));
     }
+    const revWrongBtn = card.querySelector(".rev-wrong-toggle");
+    if (revWrongBtn) {
+      revWrongBtn.addEventListener("click", () => toggleReviewWrong(q));
+    }
+    card.querySelectorAll(".understanding-picker .und-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const lv = parseInt(btn.dataset.level, 10);
+        const nextLv = setQuestionUnderstanding(q.id, lv);
+        card.querySelectorAll(".understanding-picker .und-btn").forEach((b) => {
+          const active = Number(b.dataset.level) === nextLv;
+          b.classList.toggle("active", active);
+          b.setAttribute("aria-pressed", active ? "true" : "false");
+        });
+      });
+    });
     const gotoQBtn = card.querySelector(".rev-goto-q-btn");
     if (gotoQBtn) {
       gotoQBtn.addEventListener("click", () => returnToCbtQuestion(idx));
@@ -2673,6 +3231,16 @@
     state.reviewReturnToCbt = false;
     saveResume();
     enterCbtScreen();
+  }
+
+  function toggleReviewWrong(q) {
+    if (!q) return;
+    const next = !isQuestionWrongStored(q.id);
+    setQuestionWrongVault(q.id, next);
+    const prevY = window.scrollY;
+    renderReviewScreen();
+    window.scrollTo(0, prevY);
+    showToast(next ? "間違い格納庫に追加しました" : "間違い格納庫から外しました");
   }
 
   function toggleReviewUnknown(q) {
@@ -3208,6 +3776,23 @@
       });
     });
 
+    $("btn-retry-wrong").addEventListener("click", () => {
+      const s = state.session;
+      const stats = getSolvedStats();
+      const wrongQs = s.questions.filter((q) => isQuestionWrongStored(q.id, stats));
+      if (wrongQs.length === 0) return;
+      startSession({
+        format: s.format,
+        title: `間違い格納庫復習：${s.title}`,
+        questions: wrongQs,
+        selectedMajorKeys: s.selectedMajorKeys || [],
+        timerMode: "countup",
+        limitSeconds: 0,
+        hideSource: false,
+        freshAnswers: true
+      });
+    });
+
     $("btn-export-obsidian-session").addEventListener("click", openObsidianSessionModal);
     $("btn-export-csv").addEventListener("click", exportSessionCSV);
   }
@@ -3268,7 +3853,7 @@
     openModal(`
       <h3 class="modal-title">進捗・学習データ同期（PC ⇄ iPhone）</h3>
       <div class="sync-status-box">
-        <div><strong>この端末の現在の記録：</strong>演習済 <strong>${curSummary.solvedCount}</strong>問 ／ わからない <strong>${curSummary.unknownCount}</strong>問 ／ 見直し <strong>${curSummary.flaggedCount}</strong>問 ／ 履歴 <strong>${curSummary.historyCount}</strong>件 ／ メモ <strong>${curSummary.notesCount}</strong>件</div>
+        <div><strong>この端末の現在の記録：</strong>演習済 <strong>${curSummary.solvedCount}</strong>問 ／ 間違い格納庫 <strong>${curSummary.wrongCount}</strong>問 ／ わからない <strong>${curSummary.unknownCount}</strong>問 ／ 履歴 <strong>${curSummary.historyCount}</strong>件 ／ メモ <strong>${curSummary.notesCount}</strong>件</div>
         <div id="sync-status-line" class="sync-status-line">最終クラウド同期：${escapeHtml(lastTimeStr)}${cfg.lastSyncStatus && cfg.lastSyncStatus !== "ok" ? `（${escapeHtml(cfg.lastSyncStatus)}）` : ""}</div>
       </div>
 
@@ -3869,11 +4454,12 @@
           <li><strong>消去線（取り消し線）：</strong>選択肢を右クリック、または右端の「消去」ボタンで取り消し線を付けられます。</li>
         `}
         <li><strong>図表の拡大表示：</strong>問題内の画像（グラフ・表など）をクリックすると拡大表示できます。</li>
-        <li><strong>後で見直す（⚑）／わからない（?）：</strong>自信がない問題は「後で見直す」、しっかり復習したい問題は「わからない」にチェックを付けておくと、解答状況一覧・見直し画面・ホーム画面から後からまとめて解き直せます。</li>
+        <li><strong>後で見直す（⚑）／わからない（?）／間違えた（✕）：</strong>自信がない問題は「後で見直す」、復習したい問題は「わからない」、誤答をまとめて管理したい問題は「間違えた」にチェックすると、ホームの「間違い格納庫」や見直し画面から集中復習できます。</li>
+        <li><strong>理解度マーク（3段階）：</strong>問題番号の下にある <code>△ 要復習</code> / <code>○ もう少し</code> / <code>◎ 理解済</code> で理解度を記録できます（同じボタンをもう一度押すと解除）。</li>
         <li><strong>回答の自動保存・続きから再開：</strong>選択や記述は1問ごとに自動保存され、次回同じ分野・年度を開くと未解答の問題から再開できます。一からやり直すときは下部バーやホームの「回答をリセット」をご利用ください。</li>
         <li><strong>解答へすぐジャンプ：</strong>右側の「解答状況一覧」の各問題を<strong>ダブルクリック</strong>すると、その問題の解答・解説カードへ直接移動できます（「← 試験画面へ戻る」ですぐ演習に戻れます）。</li>
         <li><strong>文字サイズ・配色変更：</strong>上部バーで文字サイズ（小〜特大）や配色（標準・ダーク・セピア）を切り替えられます。</li>
-        <li><strong>キーボード操作：</strong>${isDesc ? "入力欄の外で <code>←</code>/<code>→</code> で前後移動、<code>f</code> で見直しフラグ切替、<code>u</code> で「わからない」切替。" : "<code>a</code>〜<code>e</code>（または<code>1</code>〜<code>5</code>）で選択、<code>←</code>/<code>→</code>で前後移動、<code>f</code>で見直しフラグ切替、<code>u</code>で「わからない」切替。"}</li>
+        <li><strong>キーボード操作：</strong>${isDesc ? "入力欄の外で <code>←</code>/<code>→</code> で前後移動、<code>f</code> で見直し、<code>u</code> で「わからない」、<code>w</code> で「間違えた」切替。" : "<code>a</code>〜<code>e</code>（または<code>1</code>〜<code>5</code>）で選択、<code>←</code>/<code>→</code>で前後移動、<code>f</code>で見直し、<code>u</code>で「わからない」、<code>w</code>で「間違えた」切替。"}</li>
       </ul>
       <div class="modal-actions">
         <button type="button" class="btn btn-primary" id="modal-help-close">閉じる</button>
@@ -4348,6 +4934,8 @@
         $("cbt-flag-checkbox").click();
       } else if (low === "u") {
         $("cbt-unknown-checkbox").click();
+      } else if (low === "w") {
+        $("cbt-wrong-checkbox").click();
       }
     });
   }

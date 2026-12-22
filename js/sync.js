@@ -85,9 +85,10 @@ window.PROGRESS_SYNC = (function () {
     const solvedCount = Object.keys(stats).filter((k) => stats[k] && stats[k].attempts > 0).length;
     const unknownCount = Object.keys(stats).filter((k) => stats[k] && stats[k].lastUnknown).length;
     const flaggedCount = Object.keys(stats).filter((k) => stats[k] && stats[k].lastFlagged).length;
+    const wrongCount = Object.keys(stats).filter((k) => stats[k] && stats[k].wrong).length;
     const historyCount = Array.isArray(d.history) ? d.history.length : 0;
     const notesCount = Object.keys(d.userAnswers || {}).length;
-    return { solvedCount, unknownCount, flaggedCount, historyCount, notesCount };
+    return { solvedCount, unknownCount, flaggedCount, wrongCount, historyCount, notesCount };
   }
 
   function parseTime(iso) {
@@ -146,10 +147,20 @@ window.PROGRESS_SYNC = (function () {
         const rb = remResp[id];
         const remoteNewer = parseTime(rb && rb.updatedAt) > parseTime(ra && ra.updatedAt);
         const latest = remoteNewer ? b : a;
+        const tWrongA = Math.max(parseTime(a.wrongAt), parseTime(ra && ra.updatedAt));
+        const tWrongB = Math.max(parseTime(b.wrongAt), parseTime(rb && rb.updatedAt));
+        const wrongSrc = tWrongB > tWrongA ? b : a;
+        const tUndA = Math.max(parseTime(a.understandingAt), parseTime(ra && ra.updatedAt));
+        const tUndB = Math.max(parseTime(b.understandingAt), parseTime(rb && rb.updatedAt));
+        const undSrc = tUndB > tUndA ? b : a;
         mergedStats[id] = {
           attempts: Math.max(a.attempts || 0, b.attempts || 0),
           lastFlagged: !!latest.lastFlagged,
-          lastUnknown: !!latest.lastUnknown
+          lastUnknown: !!latest.lastUnknown,
+          wrong: !!wrongSrc.wrong,
+          wrongAt: wrongSrc.wrongAt || "",
+          understanding: undSrc.understanding || 0,
+          understandingAt: undSrc.understandingAt || ""
         };
       }
     });
