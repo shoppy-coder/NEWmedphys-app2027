@@ -2812,9 +2812,9 @@
     } else if (gradedCount === 0) {
       noticeEl.innerHTML = `<strong>解答データ未登録（見直しモード）：</strong>医学物理士認定試験は公式解答が非公開のため、自分の選択した解答と問題文・図表を見直す形式で表示しています。各問題の「暫定正解・解説メモを登録」から自分で調べた解答を記録したり、今後 <code>data/answers.js</code> に解答を追加すると自動採点に切り替わります。`;
     } else if (gradedCount < total) {
-      noticeEl.innerHTML = `全 ${total} 問中 <strong>${gradedCount} 問</strong> の解答データが登録されています。残りの問題も各カードから暫定正解・解説メモを追記できます。`;
+      noticeEl.innerHTML = `全 ${total} 問中 <strong>${gradedCount} 問</strong> の解答・解説が登録されています。万が一解答に誤りがある場合や追記したい場合は、各問題下部の「解答・解説を編集する」からいつでも修正できます。`;
     } else {
-      noticeEl.innerHTML = `全 ${total} 問の解答データが登録されており、自動採点結果を表示しています。`;
+      noticeEl.innerHTML = `全 ${total} 問の解答・解説が登録されており、自動採点結果と解説を表示しています。万が一解答に誤りがある場合は、各問題下部の「解答・解説を編集する」からいつでも変更・上書き保存できます。`;
     }
 
     $("btn-rfilter-wrong").classList.toggle("hidden", isDesc || gradedCount === 0);
@@ -2967,8 +2967,21 @@
       `;
     }).join("");
 
-    const expHtml = (ansObj && ansObj.explanation)
-      ? `<div class="explanation-box"><strong>解説・メモ：</strong><br>${escapeHtml(ansObj.explanation).replace(/\n/g, "<br>")}</div>` : "";
+    const hasDefaultAns = !!(window.EXAM_ANSWERS && window.EXAM_ANSWERS[q.id]);
+    const isUserEdited = !!(ansObj && ansObj.source === "user");
+    const answerNote = (ansObj && ansObj.answerNote && !isUserEdited) ? ansObj.answerNote : "";
+    const corrLabel = correct && correct.length > 0
+      ? `正解：${correct.join(", ")}${answerNote ? `（${answerNote}）` : ""}`
+      : (answerNote ? `備考：${answerNote}` : "");
+
+    const expHtml = (ansObj && (ansObj.explanation || answerNote))
+      ? `<div class="explanation-box">
+           <div class="explanation-head">
+             <strong>解答・解説${isUserEdited ? ' <span class="exp-edited-tag">編集済</span>' : ""}</strong>
+             ${corrLabel ? `<span class="exp-ans-pill">${escapeHtml(corrLabel)}</span>` : ""}
+           </div>
+           ${ansObj.explanation ? `<div class="explanation-body">${escapeHtml(ansObj.explanation).replace(/\n/g, "<br>")}</div>` : ""}
+         </div>` : "";
 
     const userAnsBadge = picked.length > 0
       ? `<span class="rev-badge user-ans">あなたの解答：${picked.join(", ")}${!answered ? "（選択不足）" : ""}</span>`
@@ -2976,7 +2989,9 @@
 
     const gradeBadge = isCorrect === true
       ? `<span class="rev-badge correct">○ 正解</span>`
-      : (isCorrect === false ? `<span class="rev-badge wrong">× 不正解（正解：${correct.join(", ")}）</span>` : "");
+      : (isCorrect === false
+        ? `<span class="rev-badge wrong">× 不正解（正解：${correct.join(", ")}）</span>`
+        : (answerNote ? `<span class="rev-badge flag">${escapeHtml(answerNote)}</span>` : ""));
 
     card.innerHTML = `
       <div class="review-q-head">
@@ -3005,17 +3020,18 @@
       ${expHtml}
       ${buildReviewActionBarHtml(q, ansObj)}
       <details class="self-note-details">
-        <summary>暫定正解・解説メモを登録／編集する（ブラウザに保存）</summary>
+        <summary>${hasDefaultAns ? "解答・解説を編集する（誤りの修正・メモ追記）" : "暫定正解・解説メモを登録／編集する（ブラウザに保存）"}</summary>
         <div class="self-note-body">
           <div class="self-ans-checks">
-            <span>暫定正解：</span>
+            <span>正解：</span>
             ${["a", "b", "c", "d", "e"].map((k) => `
               <label><input type="checkbox" class="self-ans-cb" value="${k}" ${correct && correct.includes(k) ? "checked" : ""}> ${k}</label>
             `).join("")}
           </div>
           <textarea class="self-note-textarea" placeholder="調べた根拠・公式・参照文献などをメモできます">${escapeHtml((ansObj && ansObj.explanation) || "")}</textarea>
-          <div>
-            <button type="button" class="btn btn-primary btn-sm btn-save-self-ans">この問題の解答・メモを保存</button>
+          <div class="self-note-actions">
+            <button type="button" class="btn btn-primary btn-sm btn-save-self-ans">この問題の解答・解説を保存</button>
+            ${hasDefaultAns && isUserEdited ? `<button type="button" class="btn btn-ghost btn-sm btn-reset-self-ans">初期収録の解答・解説に戻す</button>` : ""}
           </div>
         </div>
       </details>
@@ -3064,9 +3080,38 @@
         userAns[q.id] = { correct: checked, explanation: note, notionLinks: existingLinks, obsidianLinks: existingObsLinks };
       }
       saveJSON(STORAGE_KEYS.USER_ANSWERS, userAns);
-      showToast(`${q.year}年度 問${q.number} の解答・メモを保存しました`);
+      triggerAutoSync();
+      const prevY = window.scrollY;
+      showToast(`${q.year}年度 問${q.number} の解答・解説を保存しました`);
       renderReviewScreen();
+      window.scrollTo(0, prevY);
     });
+
+    const resetSelfBtn = card.querySelector(".btn-reset-self-ans");
+    if (resetSelfBtn) {
+      resetSelfBtn.addEventListener("click", () => {
+        const userAns = loadJSON(STORAGE_KEYS.USER_ANSWERS, {});
+        const existingLinks = (userAns[q.id] && Array.isArray(userAns[q.id].notionLinks)) ? userAns[q.id].notionLinks : [];
+        const existingObsLinks = (userAns[q.id] && Array.isArray(userAns[q.id].obsidianLinks)) ? userAns[q.id].obsidianLinks : [];
+        if (existingLinks.length === 0 && existingObsLinks.length === 0) {
+          delete userAns[q.id];
+        } else {
+          const def = (window.EXAM_ANSWERS && window.EXAM_ANSWERS[q.id]) || {};
+          userAns[q.id] = {
+            correct: Array.isArray(def.correct) ? [...def.correct] : [],
+            explanation: def.explanation || "",
+            notionLinks: existingLinks,
+            obsidianLinks: existingObsLinks
+          };
+        }
+        saveJSON(STORAGE_KEYS.USER_ANSWERS, userAns);
+        triggerAutoSync();
+        const prevY = window.scrollY;
+        showToast(`${q.year}年度 問${q.number} を初期収録の解答・解説に戻しました`);
+        renderReviewScreen();
+        window.scrollTo(0, prevY);
+      });
+    }
 
     return card;
   }

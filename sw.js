@@ -1,5 +1,5 @@
 // 医学物理士認定試験 CBT過去問演習アプリ Service Worker（iPhone/PWA オフライン対応）
-const CACHE_NAME = "medphys-cbt-v2027-03";
+const CACHE_NAME = "medphys-cbt-v2027-04";
 
 const CORE_ASSETS = [
   "./",

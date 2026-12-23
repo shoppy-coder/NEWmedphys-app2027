@@ -1528,7 +1528,50 @@ html, body {
   background: var(--accent-ok-bg);
   border-left: 4px solid var(--accent-ok);
   border-radius: 6px;
-  font-size: 0.9rem;
+  font-size: 0.92rem;
+  line-height: 1.7;
+}
+.explanation-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.explanation-body {
+  color: var(--text-main);
+  word-break: break-word;
+}
+.exp-ans-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--accent-ok);
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+html[data-theme="invert"] .exp-ans-pill {
+  color: #052e16;
+}
+.exp-edited-tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: var(--cbt-blue-soft);
+  color: var(--cbt-blue);
+  margin-left: 4px;
+  vertical-align: middle;
+}
+.self-note-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
 }
 
 /* ==========================================================================
